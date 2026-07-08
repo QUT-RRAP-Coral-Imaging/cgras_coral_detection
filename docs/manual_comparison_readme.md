@@ -85,9 +85,16 @@ output/
 │   │   └── dead_histogram.png
 │   └── ...
 └── aggregate/
-    ├── combined_histogram_alive.png            # pooled diff histogram, coloured by tile
-    ├── combined_histogram_alive_by_species.png # one panel per coral species
+    ├── combined_histogram_alive.png                          # pooled diff histogram, coloured by tile
+    ├── combined_histogram_alive.pdf                          # publication copy, 300 dpi
+    ├── combined_histogram_alive_by_species.png               # one panel per coral species
+    ├── combined_histogram_alive_by_species.pdf
+    ├── combined_histogram_alive_<species>.png                # standalone per-species figure
+    ├── combined_histogram_alive_<species>.pdf
+    ├── combined_histogram_alive_<species>_<tile_id>.png      # standalone per-tile figure, stacked by timepoint
+    ├── combined_histogram_alive_<species>_<tile_id>.pdf
     ├── combined_histogram_dead.png
+    ├── combined_histogram_dead.pdf
     ├── combined_scatter_alive.png
     ├── combined_scatter_dead.png
     ├── combined_bland_altman_alive.png
@@ -100,9 +107,12 @@ output/
     ├── spatial_avg_error_dead_T05.png
     ├── time_histories.png                      # all tiles in one figure
     ├── time_histories_<tile_id>.png            # one figure per tile
+    ├── time_histories_<tile_id>.pdf            # publication copy, 300 dpi
     ├── time_histories_<tile_id>.json           # plot data for each tile (see below)
     └── growth_trend.png
 ```
+
+Files marked `<species>` / `<tile_id>` are generated once per coral species / tile ID present in the matched data — e.g. `combined_histogram_alive_acropora_982091078351764.png`. Species and tile slugs are lower-cased with spaces replaced by underscores.
 
 ---
 
@@ -124,13 +134,23 @@ All metrics are computed by `metrics.compute_all_metrics()` on the flattened 400
 | `Pearson r / p` | Tab-level Pearson correlation |
 | `Spearman r` | Tab-level Spearman rank correlation |
 | `Lin's CCC` | Lin's Concordance Correlation Coefficient — penalises systematic offset as well as scatter; range [−1, 1] |
-| `MAE` | Mean absolute error per tab |
+| `MAE` | Mean absolute error per tab — average magnitude of `|manual − AI|`, insensitive to outliers |
+| `RMSE` | Root mean square error per tab — `sqrt(mean((manual − AI)²))`; like MAE but penalises large individual discrepancies more heavily |
 | `Exact agree` | Fraction of tabs where `|manual − AI| = 0` |
 | `±1 agree` | Fraction of tabs where `|manual − AI| ≤ 1` |
 | `±2 agree` | Fraction of tabs where `|manual − AI| ≤ 2` |
 | `Rel. error mean` | Mean of `(AI − manual) / manual` over non-zero manual tabs |
 | `Rel. error SD` | SD of relative errors |
 | `Wilcoxon p` | Wilcoxon signed-rank test p-value; tests whether tab-level differences are systematically non-zero |
+
+### Interpreting the core agreement metrics
+
+- **Bias** — the mean of (manual − AI) across all tabs. Positive bias means manual counts run higher than AI on average (AI under-counts); negative means AI over-counts. It captures the systematic offset only, not the spread.
+- **LoA lower / upper (limits of agreement)** — `bias ± 1.96 × SD` of the per-tab differences (Bland-Altman). If differences were normally distributed, ~95% of individual tab differences would fall inside this band. A narrow band close to zero means tight tab-level agreement; a wide band means high per-tab variability even when the average bias is small.
+- **Pearson r** — linear correlation between manual and AI counts. It measures whether the two move together, but is blind to systematic offset or scale — e.g. if AI always reported `manual + 10`, r would still be 1.0 despite poor absolute agreement.
+- **Lin's CCC** — like Pearson r, but also penalises deviation from the 1:1 line (both offset and scale). CCC = 1 only when points fall exactly on `AI = Manual`, which makes it the stricter and more meaningful metric for "does AI reproduce manual counts," whereas Pearson r alone can be misleadingly high.
+
+In short: **bias** gives the direction/size of systematic error, **LoA** gives the spread of that error, **Pearson r** shows whether the two track together, and **CCC** shows whether they actually agree in absolute terms. **MAE** and **RMSE** summarise the same tab-level errors as single numbers, with RMSE weighting large discrepancies more heavily.
 
 ---
 
@@ -140,7 +160,7 @@ Four figures are produced for each tile-timepoint pair and count type (alive / d
 
 ### Difference heatmap
 
-Signed per-tab difference (manual − AI) as a 20×20 colour-coded grid. Blue tabs indicate AI overcounting; red tabs indicate undercounting. Zero-difference tabs are left blank.
+Signed per-tab difference (manual − AI) as a 20×20 colour-coded grid. Blue tabs indicate AI overcounting; red tabs indicate undercounting. Zero-difference tabs are left blank. Non-zero cells are annotated as plain integers (e.g. `4`, `−1`) rather than floats (`4.0`, `−1.0`), since tab counts are always whole numbers — this keeps the grid readable at a glance.
 
 ![Example difference heatmap](examples/manual_comparison/example_heatmap.png)
 
@@ -166,7 +186,7 @@ Frequency distribution of per-tab (manual − AI) values with the mean marked in
 
 ## Aggregate figures
 
-Aggregate figures pool data across all matched pairs.
+Aggregate figures pool data across all matched pairs. All three combined-histogram figures below (pooled, by-species, and by-tile) are styled for publication: Times New Roman font (falling back to a metric-compatible serif — Liberation Serif — where Times New Roman isn't installed), light gridlines behind the bars to aid reading magnitudes, and output as both PNG and PDF at 300 dpi.
 
 ### Combined histogram — by tile
 
@@ -179,6 +199,12 @@ Pooled per-tab (manual − AI) differences across all pairs, with each tile's co
 The same pooled differences split into one subplot per coral species. Each subplot stacks the contributing tiles with consistent colours and a shared x-axis range, allowing direct comparison of AI accuracy across species.
 
 ![Aggregate combined histogram by species](examples/manual_comparison/aggregate_combined_histogram_by_species.png)
+
+In addition to this multi-panel figure, each species panel is also saved as its own standalone file — `combined_histogram_alive_<species>.png` (+ `.pdf`) — for use directly as a publication figure without cropping.
+
+### Combined histogram — by species and tile ID
+
+One further histogram is generated per (species, tile ID) combination: `combined_histogram_alive_<species>_<tile_id>.png` (+ `.pdf`). Each figure pools per-tab (manual − AI) differences across every timepoint available for that specific tile, with each timepoint's contribution shown as a stacked colour segment (so you can see, for example, whether error grows as the tile is re-imaged over time). This is the finest-grained histogram view — one figure per physical tile rather than per species or pooled across all tiles.
 
 ### Combined scatter
 
@@ -208,7 +234,7 @@ One subplot per tile in a single figure showing total alive coral count over tim
 
 ### Time histories — per tile
 
-One dedicated figure per tile (`time_histories_<tile_id>.png`) with the title showing the full tile label (AI file stem), coral species, and spawning season.
+One dedicated figure per tile (`time_histories_<tile_id>.png` + `.pdf`) with the title showing the full tile label (AI file stem), coral species, and spawning season. Styled for publication: Times New Roman font (falling back to a metric-compatible serif where unavailable), light gridlines to aid reading magnitudes and differences between the manual and AI lines, and output as both PNG and PDF at 300 dpi.
 
 ![Example per-tile time history](examples/manual_comparison/aggregate_time_histories_T05.png)
 
@@ -248,12 +274,12 @@ Total alive coral count per tile over time for both manual (solid) and AI (dashe
 
 `summary_table.csv` is written to the output root. Each row is one tile × timepoint × count type. Example (selected columns):
 
-| Tile | Group | Species | Season | Date | Count type | Manual total | AI total | Diff (%) | Bias | Lin's CCC | ±1 agree | Wilcoxon p |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| T05 | T05 | acropora kenti | 2024Oct | 2024-11-12 | alive | 1456 | 1371 | 5.84 | 0.212 | 0.950 | 91.8% | 0.0000 |
-| T05 | T05 | acropora kenti | 2024Oct | 2024-11-26 | alive | 1422 | 1312 | 7.74 | 0.275 | 0.931 | 90.5% | 0.0000 |
-| 982091078941976 | Tile ID | acropora millepora | 2025Dec | 2025-12-22 | alive | 1888 | 2298 | −21.72 | −1.025 | 0.797 | 66.5% | 0.0000 |
-| 982091078941976 | Tile ID | acropora millepora | 2025Dec | 2026-01-06 | dead | 601 | 427 | 28.95 | 0.435 | 0.341 | 68.2% | 0.0000 |
+| Tile | Group | Species | Season | Date | Count type | Manual total | AI total | Diff (%) | Bias | Lin's CCC | RMSE | ±1 agree | Wilcoxon p |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| T05 | T05 | acropora kenti | 2024Oct | 2024-11-12 | alive | 1456 | 1371 | 5.84 | 0.212 | 0.950 | 0.671 | 91.8% | 0.0000 |
+| T05 | T05 | acropora kenti | 2024Oct | 2024-11-26 | alive | 1422 | 1312 | 7.74 | 0.275 | 0.931 | 0.734 | 90.5% | 0.0000 |
+| 982091078941976 | Tile ID | acropora millepora | 2025Dec | 2025-12-22 | alive | 1888 | 2298 | −21.72 | −1.025 | 0.797 | 1.842 | 66.5% | 0.0000 |
+| 982091078941976 | Tile ID | acropora millepora | 2025Dec | 2026-01-06 | dead | 601 | 427 | 28.95 | 0.435 | 0.341 | 0.958 | 68.2% | 0.0000 |
 
 ---
 
@@ -286,9 +312,9 @@ manual_comparison/
 
 Per-pair: `plot_difference_heatmap`, `plot_scatter`, `plot_bland_altman`, `plot_histogram`
 
-Aggregate: `plot_combined_histogram`, `plot_combined_histogram_by_species`, `plot_combined_scatter`, `plot_combined_bland_altman`, `plot_spatial_average_error`, `plot_time_histories`, `plot_time_history_single`, `plot_growth_trend`
+Aggregate: `plot_combined_histogram`, `plot_combined_histogram_by_species`, `plot_combined_histogram_by_tile`, `plot_combined_scatter`, `plot_combined_bland_altman`, `plot_spatial_average_error`, `plot_time_histories`, `plot_time_history_single`, `plot_growth_trend`
 
-All functions accept an optional `output_path`; if provided, the figure is saved and closed. If `None`, the figure is returned for interactive display.
+Most functions accept an optional `output_path` (or, for `plot_combined_histogram_by_tile`, `output_dir`); if provided, the figure is saved and closed. If `None`, the figure is returned for interactive display. The combined-histogram functions and `plot_time_history_single` additionally save a `.pdf` alongside the `.png` at 300 dpi, and apply publication styling (Times New Roman font with a serif fallback, light gridlines).
 
 ### `report.py`
 

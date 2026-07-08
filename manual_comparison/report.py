@@ -33,6 +33,7 @@ _DISPLAY_COLUMNS = [
     ("spearman_r",       "Spearman r"),
     ("lins_ccc",         "Lin's CCC"),
     ("mae",              "MAE"),
+    ("rmse",             "RMSE"),
     ("agree_exact",      "Exact agree"),
     ("agree_within_1",   "±1 agree"),
     ("agree_within_2",   "±2 agree"),
@@ -70,7 +71,7 @@ def build_summary_table(results: list[dict]) -> pd.DataFrame:
             df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
 
     for col in ["Pearson r", "Spearman r", "Lin's CCC", "Bias",
-                "SD diff", "LoA lower", "LoA upper", "MAE",
+                "SD diff", "LoA lower", "LoA upper", "MAE", "RMSE",
                 "Prop. bias r"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce").round(3)
@@ -94,7 +95,7 @@ def print_summary_table(df: pd.DataFrame) -> None:
         "Tile", "Group", "Date", "Count type",
         "Manual total", "AI total", "Diff (%)",
         "Bias", "LoA lower", "LoA upper",
-        "Pearson r", "Lin's CCC",
+        "Pearson r", "Lin's CCC", "RMSE",
         "Exact agree", "±1 agree",
         "Wilcoxon p",
     ]

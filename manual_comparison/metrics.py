@@ -113,6 +113,7 @@ def compute_all_metrics(manual: np.ndarray, ai: np.ndarray) -> dict:
         "mean_diff":        float(np.mean(diff)),
         "sd_diff":          float(np.std(diff, ddof=1)),
         "mae":              float(np.mean(abs_diff)),
+        "rmse":             float(np.sqrt(np.mean(diff ** 2))),
         "max_abs_diff":     float(np.max(abs_diff)),
         "pearson_r":        float(pearson_r),
         "pearson_p":        float(pearson_p),
