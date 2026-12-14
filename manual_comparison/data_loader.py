@@ -9,6 +9,7 @@ for the same tile and capture date are returned.
 from __future__ import annotations
 
 import re
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -224,6 +225,15 @@ def load_matrices(pair: ComparisonPair, manual_file: Path) -> None:
     df = pd.read_excel(manual_file, sheet_name=pair.manual_sheet, header=None)
 
     pair.manual_alive = _safe_float(df.iloc[1:21, 1:21].values)
+    if np.sum(pair.manual_alive) == 0:
+        print(
+            f"  WARNING: manual alive counts are all zero for sheet "
+            f"'{pair.manual_sheet}' (tile {pair.tile_id}, {pair.date:%Y-%m-%d}). "
+            f"This usually means the wrong manual workbook was passed to --manual "
+            f"— Tile ID sheets need the '_split.xlsx' variant, whose alive counts "
+            f"sit in a different column range than the plain 'wholetiles.xlsx'.",
+            file=sys.stderr,
+        )
 
     # Dead counts are only present in Tile ID sheets (col 43 populated → shape[1] == 43)
     if df.shape[1] >= 43:

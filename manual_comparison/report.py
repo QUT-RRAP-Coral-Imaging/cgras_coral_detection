@@ -22,6 +22,7 @@ _DISPLAY_COLUMNS = [
     ("total_manual",     "Manual total"),
     ("total_ai",         "AI total"),
     ("pct_diff",         "Diff (%)"),
+    ("pct_agree",        "% Agree"),
     ("ba_bias",          "Bias"),
     ("ba_sd",            "SD diff"),
     ("ba_loa_lower",     "LoA lower"),
@@ -66,7 +67,7 @@ def build_summary_table(results: list[dict]) -> pd.DataFrame:
         if col in df.columns:
             df[col] = (df[col] * 100).round(1).astype(str) + "%"
 
-    for col in ["Diff (%)", "Rel. error mean", "Rel. error SD"]:
+    for col in ["Diff (%)", "% Agree", "Rel. error mean", "Rel. error SD"]:
         if col in df.columns:
             df[col] = pd.to_numeric(df[col], errors="coerce").round(2)
 
@@ -93,7 +94,7 @@ def print_summary_table(df: pd.DataFrame) -> None:
     """Print a compact console version of the summary table."""
     brief_cols = [
         "Tile", "Group", "Date", "Count type",
-        "Manual total", "AI total", "Diff (%)",
+        "Manual total", "AI total", "Diff (%)", "% Agree",
         "Bias", "LoA lower", "LoA upper",
         "Pearson r", "Lin's CCC", "RMSE",
         "Exact agree", "±1 agree",
@@ -104,4 +105,58 @@ def print_summary_table(df: pd.DataFrame) -> None:
     print("COMPARISON SUMMARY")
     print("=" * 120)
     print(df[cols].to_string(index=False))
+    print("=" * 120 + "\n")
+
+
+_TILE_DISPLAY_COLUMNS = [
+    ("tile_id",       "Tile"),
+    ("tile_label",    "Tile label"),
+    ("species",       "Species"),
+    ("season",        "Season"),
+    ("count_type",    "Count type"),
+    ("n_timepoints",  "N timepoints"),
+    ("total_bias",    "Total bias"),
+    ("total_mae",     "Total MAE"),
+    ("lins_ccc",      "CCC"),
+    ("pearson_r",     "Pearson r"),
+    ("pearson_p",     "Pearson p"),
+]
+
+
+def build_tile_summary_table(results: list[dict]) -> pd.DataFrame:
+    """
+    Assemble a per-tile time-series agreement DataFrame — one row per tile,
+    quantifying agreement between the manual and AI tile-total counts across
+    that tile's time history (see metrics.time_series_agreement()).
+
+    Distinct from build_summary_table(): that operates per tile-timepoint,
+    over a single 20x20 grid; this operates per tile, over its sequence of
+    already-summed timepoint totals.
+    """
+    rows = []
+    for r in results:
+        row = {}
+        for key, _ in _TILE_DISPLAY_COLUMNS:
+            row[key] = r.get(key, np.nan)
+        rows.append(row)
+
+    df = pd.DataFrame(rows)
+    df = df.rename(columns={k: v for k, v in _TILE_DISPLAY_COLUMNS})
+
+    for col in ["Total bias", "Total MAE", "CCC", "Pearson r"]:
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce").round(3)
+
+    if "Pearson p" in df.columns:
+        df["Pearson p"] = pd.to_numeric(df["Pearson p"], errors="coerce").round(4)
+
+    return df
+
+
+def print_tile_summary_table(df: pd.DataFrame) -> None:
+    """Print a compact console version of the per-tile summary table."""
+    print("\n" + "=" * 120)
+    print("PER-TILE TIME-SERIES AGREEMENT SUMMARY")
+    print("=" * 120)
+    print(df.to_string(index=False))
     print("=" * 120 + "\n")

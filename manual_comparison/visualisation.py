@@ -38,6 +38,19 @@ def _lim(a: np.ndarray, b: np.ndarray) -> float:
     return float(max(np.nanmax(a), np.nanmax(b))) * 1.05
 
 
+def _format_species(species: Optional[str], default: str = "Unknown") -> str:
+    """
+    Format a species string using standard binomial-nomenclature
+    capitalization — genus capitalized, remaining words lower-case —
+    e.g. "acropora kenti" / "ACROPORA KENTI" -> "Acropora kenti".
+    """
+    sp = (species or "").strip()
+    if not sp:
+        return default
+    sp = sp.lower()
+    return sp[0].upper() + sp[1:]
+
+
 # ---------------------------------------------------------------------------
 # Per-pair figures
 # ---------------------------------------------------------------------------
@@ -57,7 +70,7 @@ def plot_difference_heatmap(
 
     fig, ax = plt.subplots(figsize=(10, 8))
     sns.heatmap(diff, cmap="coolwarm", center=0, annot=annot, fmt="", ax=ax,
-                cbar_kws={"label": "Difference (Manual − AI)"})
+                cbar_kws={"label": "Difference (Manual − CGRAS)"})
     ax.set_title(title, fontsize=11)
     ax.set_xlabel("Column index")
     ax.set_ylabel("Row index")
@@ -81,7 +94,13 @@ def plot_scatter(
     m = manual.flatten().astype(float)
     a = ai.flatten().astype(float)
 
-    slope, intercept, r_val, p_val, _ = stats.linregress(m, a)
+    # linregress requires non-constant x; a tab grid with identical values
+    # throughout (e.g. an all-zero dead-count matrix) can't support an OLS fit.
+    can_fit = np.ptp(m) > 0
+    r2_txt = "n/a"
+    if can_fit:
+        slope, intercept, r_val, p_val, _ = stats.linregress(m, a)
+        r2_txt = f"{r_val**2:.3f}"
     ccc = lins_ccc(manual, ai)
     lim = _lim(m, a)
     x_line = np.linspace(0, lim, 200)
@@ -89,17 +108,18 @@ def plot_scatter(
     fig, ax = plt.subplots(figsize=(6, 6))
     ax.scatter(m, a, alpha=0.30, s=18, color="steelblue", zorder=2)
     ax.plot([0, lim], [0, lim], "k--", linewidth=1.4, label="1:1", zorder=3)
-    ax.plot(x_line, slope * x_line + intercept, "r-", linewidth=1.4,
-            label=f"OLS  y = {slope:.2f}x + {intercept:.2f}", zorder=3)
+    if can_fit:
+        ax.plot(x_line, slope * x_line + intercept, "r-", linewidth=1.4,
+                label=f"OLS  y = {slope:.2f}x + {intercept:.2f}", zorder=3)
 
     ax.set_xlim(left=0, right=lim)
     ax.set_ylim(bottom=0, top=lim)
     ax.set_xlabel("Manual count (per tab)")
-    ax.set_ylabel("AI count (per tab)")
+    ax.set_ylabel("CGRAS count (per tab)")
     ax.set_title(title, fontsize=11)
     ax.legend(fontsize=8)
     ax.text(0.05, 0.95,
-            f"R² = {r_val**2:.3f}\nCCC = {ccc:.3f}\nn = {len(m)}",
+            f"R² = {r2_txt}\nCCC = {ccc:.3f}\nn = {len(m)}",
             transform=ax.transAxes, va="top", fontsize=9,
             bbox=dict(boxstyle="round", facecolor="wheat", alpha=0.7))
     plt.tight_layout()
@@ -148,8 +168,8 @@ def plot_bland_altman(
         ax.plot(x_, sl * x_ + ic, "g-", linewidth=1.2,
                 label=f"Prop. bias (r={prop_r:.2f}, p={prop_p:.3f})")
 
-    ax.set_xlabel("Mean of manual and AI counts")
-    ax.set_ylabel("Difference (Manual − AI)")
+    ax.set_xlabel("Mean of manual and CGRAS counts")
+    ax.set_ylabel("Difference (Manual − CGRAS)")
     ax.set_title(title, fontsize=11)
     ax.legend(fontsize=8)
     plt.tight_layout()
@@ -173,7 +193,7 @@ def plot_histogram(
     ax.axvline(np.mean(diff), color="red", linewidth=1.5, linestyle="--",
                label=f"Mean = {np.mean(diff):.2f}")
     ax.axvline(0, color="black", linewidth=0.9, linestyle=":")
-    ax.set_xlabel("Difference (Manual − AI)")
+    ax.set_xlabel("Difference (Manual − CGRAS)")
     ax.set_ylabel("Frequency")
     ax.set_title(title, fontsize=11)
     ax.legend(fontsize=8)
@@ -262,7 +282,7 @@ def plot_combined_histogram(
         ax.axvline(mean_d, color="red", linewidth=1.6, linestyle="--",
                    label=f"Mean = {mean_d:.2f}")
         ax.axvline(0, color="black", linewidth=0.9, linestyle=":")
-        ax.set_xlabel("Difference (Manual − AI) per tab", fontsize=11)
+        ax.set_xlabel("Difference (Manual − CGRAS) per tab", fontsize=11)
         ax.set_ylabel("Frequency", fontsize=11)
         ax.set_title(
             f"Pooled per-tab difference histogram — {count_type} counts\n"
@@ -310,7 +330,7 @@ def _draw_species_diff_panel(
     ax.axvline(mean_d, color="red", linewidth=1.6, linestyle="--",
                label=f"Mean = {mean_d:.2f}")
     ax.axvline(0, color="black", linewidth=0.9, linestyle=":")
-    ax.set_xlabel("Difference (Manual − AI) per tab", fontsize=10)
+    ax.set_xlabel("Difference (Manual − CGRAS) per tab", fontsize=10)
     ax.set_ylabel("Frequency", fontsize=10)
     ax.set_title(f"{sp}\n(n = {len(sp_diffs):,} tabs)", fontsize=title_fontsize)
     ax.legend(fontsize=8)
@@ -354,7 +374,7 @@ def plot_combined_histogram_by_species(
         a_arr = p.ai_alive     if count_type == "alive" else p.ai_dead
         if m_arr is None or a_arr is None:
             continue
-        sp = (p.species or "unknown").title()
+        sp = _format_species(p.species)
         tl = _tile_label(p)
         d  = (m_arr.astype(float) - a_arr.astype(float)).flatten()
         species_data.setdefault(sp, {}).setdefault(tl, []).append(d)
@@ -433,7 +453,7 @@ def plot_combined_histogram_by_tile(
         a_arr = p.ai_alive     if count_type == "alive" else p.ai_dead
         if m_arr is None or a_arr is None:
             continue
-        sp = (p.species or "unknown").title()
+        sp = _format_species(p.species)
         date_label = p.date.strftime("%Y-%m-%d")
         d = (m_arr.astype(float) - a_arr.astype(float)).flatten()
         (data.setdefault(sp, {})
@@ -468,7 +488,7 @@ def plot_combined_histogram_by_tile(
                 ax.axvline(mean_d, color="red", linewidth=1.6, linestyle="--",
                            label=f"Mean = {mean_d:.2f}")
                 ax.axvline(0, color="black", linewidth=0.9, linestyle=":")
-                ax.set_xlabel("Difference (Manual − AI) per tab", fontsize=10)
+                ax.set_xlabel("Difference (Manual − CGRAS) per tab", fontsize=10)
                 ax.set_ylabel("Frequency", fontsize=10)
                 ax.set_title(
                     f"{sp} — tile {tile_id}\n"
@@ -490,6 +510,103 @@ def plot_combined_histogram_by_tile(
                     sp_slug = sp.lower().replace(" ", "_")
                     tile_slug = str(tile_id).lower().replace(" ", "_")
                     path = output_dir / f"combined_histogram_{count_type}_{sp_slug}_{tile_slug}.png"
+                    _save(fig, path, dpi=300, formats=["png", "pdf"])
+                figures[f"{sp}_{tile_id}"] = fig
+
+    return figures
+
+
+# Larger rc overrides for figures sized for a two-column publication layout
+# (source figure rendered large enough to stay legible once reduced to a
+# single column width).
+_PUB_RC_TWOCOL = {**_PUB_RC, "font.size": 14}
+
+# Extra seaborn font-scale multiplier applied (via the scoped
+# sns.plotting_context context manager, not the global sns.set()) on top of
+# the explicit fontsize=22 calls in the time-history plots, so that any text
+# element that isn't explicitly sized (e.g. offset/exponent labels) still
+# scales up consistently. Adjust this value to tune the effect.
+_TIMEHIST_FONT_SCALE = 1.3
+
+
+def plot_combined_histogram_by_tile_aggregate(
+    pairs,
+    count_type: str = "alive",
+    output_dir: Optional[Path] = None,
+) -> dict[str, plt.Figure]:
+    """
+    One histogram per (species, tile ID), identical in scope to
+    `plot_combined_histogram_by_tile` (pools per-cell (manual − AI)
+    differences across every timepoint available for that tile), but drawn
+    as a single uniform-colour distribution (seaborn's default blue) instead
+    of stacking each timepoint as a separate colour segment — i.e. the full
+    time series collapsed into one aggregate sample.
+
+    Saved as "combined_histogram_{count_type}_{species}_{tile_id}_aggregate.png"
+    in output_dir, one file per tile. Returns a dict of "{species}_{tile_id}"
+    -> Figure.
+
+    Styled for a two-column publication layout: Times New Roman font at a
+    larger base size than the per-timepoint version, light gridlines, and
+    saved as both PNG and PDF at 300 dpi.
+    """
+    # species → tile_id → date_label → [diff arrays]
+    data: dict[str, dict[str, dict[str, list]]] = {}
+    for p in pairs:
+        m_arr = p.manual_alive if count_type == "alive" else p.manual_dead
+        a_arr = p.ai_alive     if count_type == "alive" else p.ai_dead
+        if m_arr is None or a_arr is None:
+            continue
+        sp = _format_species(p.species)
+        date_label = p.date.strftime("%Y-%m-%d")
+        d = (m_arr.astype(float) - a_arr.astype(float)).flatten()
+        (data.setdefault(sp, {})
+             .setdefault(p.tile_id, {})
+             .setdefault(date_label, [])
+             .append(d))
+
+    figures: dict[str, plt.Figure] = {}
+    with plt.rc_context(_PUB_RC_TWOCOL):
+        for sp, tiles in data.items():
+            for tile_id, date_diffs in tiles.items():
+                all_diffs = np.concatenate([d for dlist in date_diffs.values() for d in dlist])
+                min_d = int(np.floor(all_diffs.min()))
+                max_d = int(np.ceil(all_diffs.max()))
+                bins = np.arange(min_d - 0.5, max_d + 1.5, 1)
+                mean_d = float(np.mean(all_diffs))
+                sd_d = float(np.std(all_diffs, ddof=1))
+                n_timepoints = len(date_diffs)
+
+                fig, ax = plt.subplots(figsize=(8, 6))
+                counts, _ = np.histogram(all_diffs, bins=bins)
+                ax.bar(bins[:-1] + 0.5, counts, width=1.0,
+                       color=sns.color_palette()[0], alpha=0.75, edgecolor="black", linewidth=0.5)
+
+                ax.axvline(mean_d, color="red", linewidth=1.8, linestyle="--",
+                           label=f"Mean = {mean_d:.2f}")
+                ax.axvline(0, color="black", linewidth=1.0, linestyle=":")
+                ax.set_xlabel("Per-Tab Difference (Manual − CGRAS)", fontsize=16)
+                ax.set_ylabel("Frequency", fontsize=16)
+                ax.set_title(
+                    f"Distribution of Per-Tab Count Differences\n"
+                    f"{sp} — Tile {tile_id} ({count_type} counts, "
+                    f"{n_timepoints} timepoint{'s' if n_timepoints != 1 else ''})",
+                    fontsize=16,
+                )
+                ax.tick_params(labelsize=13)
+                ax.legend(fontsize=13)
+                _add_light_grid(ax)
+
+                stats_txt = (f"SD = {sd_d:.2f}\n"
+                             f"n tabs = {len(all_diffs):,}")
+                ax.text(0.97, 0.95, stats_txt, transform=ax.transAxes, ha="right", va="top",
+                        fontsize=13, bbox=dict(boxstyle="round", facecolor="wheat", alpha=0.7))
+                plt.tight_layout()
+
+                if output_dir is not None:
+                    sp_slug = sp.lower().replace(" ", "_")
+                    tile_slug = str(tile_id).lower().replace(" ", "_")
+                    path = output_dir / f"combined_histogram_{count_type}_{sp_slug}_{tile_slug}_aggregate.png"
                     _save(fig, path, dpi=300, formats=["png", "pdf"])
                 figures[f"{sp}_{tile_id}"] = fig
 
@@ -523,7 +640,13 @@ def plot_combined_scatter(
     all_a = np.concatenate([v for vals in group_a.values() for v in vals])
     lim = _lim(all_m, all_a)
 
-    slope, intercept, r_val, _, _ = stats.linregress(all_m, all_a)
+    # linregress requires non-constant x; guard against a degenerate pooled
+    # set (e.g. every pooled tab reporting the same manual count).
+    can_fit = np.ptp(all_m) > 0
+    r2_txt = "n/a"
+    if can_fit:
+        slope, intercept, r_val, _, _ = stats.linregress(all_m, all_a)
+        r2_txt = f"{r_val**2:.3f}"
     ccc = lins_ccc(all_m, all_a)
 
     fig, ax = plt.subplots(figsize=(7, 6))
@@ -536,17 +659,18 @@ def plot_combined_scatter(
 
     x_line = np.linspace(0, lim, 200)
     ax.plot([0, lim], [0, lim], "k--", linewidth=1.4, label="1:1", zorder=3)
-    ax.plot(x_line, slope * x_line + intercept, "r-", linewidth=1.4,
-            label=f"OLS  y = {slope:.2f}x + {intercept:.2f}", zorder=3)
+    if can_fit:
+        ax.plot(x_line, slope * x_line + intercept, "r-", linewidth=1.4,
+                label=f"OLS  y = {slope:.2f}x + {intercept:.2f}", zorder=3)
 
     ax.set_xlim(left=0, right=lim)
     ax.set_ylim(bottom=0, top=lim)
     ax.set_xlabel("Manual count (per tab)")
-    ax.set_ylabel("AI count (per tab)")
+    ax.set_ylabel("CGRAS count (per tab)")
     ax.set_title(f"All pairs — {count_type} counts (n={len(all_m)} tabs)", fontsize=11)
     ax.legend(fontsize=8)
     ax.text(0.05, 0.95,
-            f"R² = {r_val**2:.3f}\nCCC = {ccc:.3f}",
+            f"R² = {r2_txt}\nCCC = {ccc:.3f}",
             transform=ax.transAxes, va="top", fontsize=9,
             bbox=dict(boxstyle="round", facecolor="wheat", alpha=0.7))
     plt.tight_layout()
@@ -614,8 +738,8 @@ def plot_combined_bland_altman(
         ax.plot(x_, sl * x_ + ic, "g-", linewidth=1.2,
                 label=f"Prop. bias (r={prop_r:.2f}, p={prop_p:.3f})")
 
-    ax.set_xlabel("Mean of manual and AI counts")
-    ax.set_ylabel("Difference (Manual − AI)")
+    ax.set_xlabel("Mean of manual and CGRAS counts")
+    ax.set_ylabel("Difference (Manual − CGRAS)")
     ax.set_title(f"Pooled Bland-Altman — {count_type} counts", fontsize=11)
     ax.legend(fontsize=8)
     plt.tight_layout()
@@ -652,7 +776,7 @@ def plot_spatial_average_error(
 
     fig, ax = plt.subplots(figsize=(10, 8))
     sns.heatmap(avg, cmap="coolwarm", center=0, annot=True, fmt=".1f", ax=ax,
-                cbar_kws={"label": "Mean difference (Manual − AI)"})
+                cbar_kws={"label": "Mean difference (Manual − CGRAS)"})
     ax.set_title(
         f"Spatial average error — {count_type} counts\n"
         f"{group_label}, n={n} tile-timepoints",
@@ -663,6 +787,66 @@ def plot_spatial_average_error(
     plt.tight_layout()
     _save(fig, output_path)
     return fig
+
+
+def plot_spatial_average_error_by_tile(
+    pairs,
+    count_type: str = "alive",
+    output_dir: Optional[Path] = None,
+) -> dict[str, plt.Figure]:
+    """
+    One spatial average error heatmap per (species, tile ID), averaging the
+    per-cell (manual − AI) difference matrix across every timepoint available
+    for that tile. Reveals whether a specific tile has a systematic spatial
+    bias in the AI model, as opposed to the pooled/grouped views in
+    `plot_spatial_average_error`.
+
+    Saved as "spatial_avg_error_{count_type}_{species}_{tile_id}.png" in
+    output_dir, one file per tile. Returns a dict of "{species}_{tile_id}"
+    -> Figure.
+
+    Styled for publication: Times New Roman font, and saved as both PNG and
+    PDF at 300 dpi.
+    """
+    # species → tile_id → [diff matrices]
+    data: dict[str, dict[str, list]] = {}
+    for p in pairs:
+        m_arr = p.manual_alive if count_type == "alive" else p.manual_dead
+        a_arr = p.ai_alive     if count_type == "alive" else p.ai_dead
+        if m_arr is None or a_arr is None:
+            continue
+        sp = _format_species(p.species)
+        (data.setdefault(sp, {})
+             .setdefault(p.tile_id, [])
+             .append(m_arr.astype(float) - a_arr.astype(float)))
+
+    figures: dict[str, plt.Figure] = {}
+    with plt.rc_context(_PUB_RC):
+        for sp, tiles in data.items():
+            for tile_id, diff_matrices in tiles.items():
+                avg = np.mean(diff_matrices, axis=0)
+                n = len(diff_matrices)
+
+                fig, ax = plt.subplots(figsize=(10, 8))
+                sns.heatmap(avg, cmap="coolwarm", center=0, annot=True, fmt=".1f", ax=ax,
+                            cbar_kws={"label": "Mean difference (Manual − CGRAS)"})
+                ax.set_title(
+                    f"{sp} — tile {tile_id}\n"
+                    f"Spatial average error — {count_type} counts (n={n} timepoints)",
+                    fontsize=11,
+                )
+                ax.set_xlabel("Column index")
+                ax.set_ylabel("Row index")
+                plt.tight_layout()
+
+                if output_dir is not None:
+                    sp_slug = sp.lower().replace(" ", "_")
+                    tile_slug = str(tile_id).lower().replace(" ", "_")
+                    path = output_dir / f"spatial_avg_error_{count_type}_{sp_slug}_{tile_slug}.png"
+                    _save(fig, path, dpi=300, formats=["png", "pdf"])
+                figures[f"{sp}_{tile_id}"] = fig
+
+    return figures
 
 
 def plot_time_histories(
@@ -689,49 +873,51 @@ def plot_time_histories(
 
     ncols = min(2, n)
     nrows = (n + ncols - 1) // ncols
-    fig, axes = plt.subplots(nrows, ncols, figsize=(7 * ncols, 5 * nrows), squeeze=False)
 
-    for idx, tile_id in enumerate(tiles):
-        ax = axes[idx // ncols][idx % ncols]
-        tile_pairs = sorted(by_tile[tile_id], key=lambda p: p.date)
-        t0 = tile_pairs[0].date
-        days = [(p.date - t0).days for p in tile_pairs]
+    with plt.rc_context(_PUB_RC_TWOCOL), sns.plotting_context("notebook", font_scale=_TIMEHIST_FONT_SCALE):
+        fig, axes = plt.subplots(nrows, ncols, figsize=(10 * ncols, 5 * nrows), squeeze=False)
 
-        man_totals = [float(p.manual_alive.sum()) for p in tile_pairs]
-        ai_totals  = [float(p.ai_alive.sum())     for p in tile_pairs]
+        for idx, tile_id in enumerate(tiles):
+            ax = axes[idx // ncols][idx % ncols]
+            tile_pairs = sorted(by_tile[tile_id], key=lambda p: p.date)
+            t0 = tile_pairs[0].date
+            days = [(p.date - t0).days for p in tile_pairs]
 
-        # Error bars (spatial SD propagated to tile total) removed: they reflect
-        # within-tile spatial heterogeneity, not repeated-measurement precision,
-        # and would be misleading in a scientific paper context.
-        # n_cells = tile_pairs[0].manual_alive.size  # 400
-        # man_errs = [float(p.manual_alive.std() * np.sqrt(n_cells)) for p in tile_pairs]
-        # ai_errs  = [float(p.ai_alive.std()     * np.sqrt(n_cells)) for p in tile_pairs]
+            man_totals = [float(p.manual_alive.sum()) for p in tile_pairs]
+            ai_totals  = [float(p.ai_alive.sum())     for p in tile_pairs]
 
-        short = tile_id[-8:] if len(tile_id) > 8 else tile_id
+            # Error bars (spatial SD propagated to tile total) removed: they reflect
+            # within-tile spatial heterogeneity, not repeated-measurement precision,
+            # and would be misleading in a scientific paper context.
+            # n_cells = tile_pairs[0].manual_alive.size  # 400
+            # man_errs = [float(p.manual_alive.std() * np.sqrt(n_cells)) for p in tile_pairs]
+            # ai_errs  = [float(p.ai_alive.std()     * np.sqrt(n_cells)) for p in tile_pairs]
 
-        ax.plot(days, man_totals, "o-",  color="steelblue",
-                label="Manual", linewidth=1.8, markersize=7, zorder=3)
-        ax.plot(days, ai_totals,  "s--", color="darkorange",
-                label="AI",     linewidth=1.5, markersize=7, alpha=0.85, zorder=2)
+            short = tile_id[-8:] if len(tile_id) > 8 else tile_id
 
-        ax.set_xlabel("Days since first count", fontsize=10)
-        ax.set_ylabel("Total alive coral count", fontsize=10)
-        ax.set_title(f"Tile {short}", fontsize=11)
-        ax.legend(fontsize=9)
-        ax.set_xlim(left=-2)
-        ax.set_ylim(bottom=0)
-        ax.tick_params(labelsize=9)
+            ax.plot(days, man_totals, "o-",  color="steelblue",
+                    label="Manual", linewidth=1.8, markersize=7, zorder=3)
+            ax.plot(days, ai_totals,  "s--", color="darkorange",
+                    label="CGRAS",     linewidth=1.5, markersize=7, alpha=0.85, zorder=2)
 
-    # Hide unused axes in the grid
-    for idx in range(n, nrows * ncols):
-        axes[idx // ncols][idx % ncols].set_visible(False)
+            ax.set_xlabel("Days Since First Count", fontsize=22)
+            ax.set_ylabel("Total Alive Coral Count", fontsize=22)
+            ax.set_title(f"Tile {short}", fontsize=22)
+            ax.legend(fontsize=22)
+            ax.set_xlim(left=-2)
+            ax.set_ylim(bottom=0)
+            ax.tick_params(labelsize=22)
 
-    fig.suptitle(
-        "Manual vs AI alive coral counts over time",
-        fontsize=12,
-    )
-    plt.tight_layout()
-    _save(fig, output_path)
+        # Hide unused axes in the grid
+        for idx in range(n, nrows * ncols):
+            axes[idx // ncols][idx % ncols].set_visible(False)
+
+        fig.suptitle(
+            "Comparison of CGRAS and Manual Live Coral Counts",
+            fontsize=22,
+        )
+        plt.tight_layout()
+        _save(fig, output_path)
     return fig
 
 
@@ -759,31 +945,29 @@ def plot_time_history_single(
     # man_errs = [float(p.manual_alive.std() * np.sqrt(n_cells)) for p in tile_pairs]
     # ai_errs  = [float(p.ai_alive.std()     * np.sqrt(n_cells)) for p in tile_pairs]
 
-    tile_label = tile_pairs[0].ai_file.stem.removesuffix("_data")
-    species    = (tile_pairs[0].species or "").title()
-    season     = tile_pairs[0].season or ""
-    meta_line  = "  ·  ".join(filter(None, [species, season]))
+    species = _format_species(tile_pairs[0].species)
+    tile_id = tile_pairs[0].tile_id
+    n_timepoints = len(tile_pairs)
 
-    with plt.rc_context({
-        "font.family": "serif",
-        "font.serif": ["Times New Roman", "Liberation Serif", "DejaVu Serif"],
-    }):
-        fig, ax = plt.subplots(figsize=(7, 5))
+    with plt.rc_context(_PUB_RC_TWOCOL), sns.plotting_context("notebook", font_scale=_TIMEHIST_FONT_SCALE):
+        fig, ax = plt.subplots(figsize=(12, 6))
         ax.plot(days, man_totals, "o-",  color="steelblue",
                 label="Manual", linewidth=1.8, markersize=7, zorder=3)
         ax.plot(days, ai_totals,  "s--", color="darkorange",
-                label="AI",     linewidth=1.5, markersize=7, alpha=0.85, zorder=2)
+                label="CGRAS",     linewidth=1.5, markersize=7, alpha=0.85, zorder=2)
 
-        ax.set_xlabel("Days since first count", fontsize=10)
-        ax.set_ylabel("Total alive coral count", fontsize=10)
-        title = f"Tile {tile_label}"
-        if meta_line:
-            title += f"\n{meta_line}"
-        ax.set_title(title, fontsize=11)
-        ax.legend(fontsize=9)
+        ax.set_xlabel("Days Since First Count", fontsize=22)
+        ax.set_ylabel("Total Alive Coral Count", fontsize=22)
+        ax.set_title(
+            f"Comparison of CGRAS and Manual Live Coral Counts\n"
+            f"{species} — Tile {tile_id} (alive counts, "
+            f"{n_timepoints} timepoint{'s' if n_timepoints != 1 else ''})",
+            fontsize=22,
+        )
+        ax.legend(fontsize=22, loc="upper right")
         ax.set_xlim(left=-2)
         ax.set_ylim(bottom=0)
-        ax.tick_params(labelsize=9)
+        ax.tick_params(labelsize=22)
         ax.set_axisbelow(True)
         ax.grid(True, linestyle="-", linewidth=0.5, alpha=0.3, color="gray")
 
@@ -821,11 +1005,11 @@ def plot_growth_trend(
         ax.plot(dates, man_totals, "o-",  color=colour, linewidth=1.6,
                 label=f"{short} manual")
         ax.plot(dates, ai_totals,  "s--", color=colour, linewidth=1.4,
-                alpha=0.7, label=f"{short} AI")
+                alpha=0.7, label=f"{short} CGRAS")
 
     ax.set_xlabel("Capture date")
     ax.set_ylabel("Total coral count per tile")
-    ax.set_title("Colony growth trajectory: Manual vs AI counts", fontsize=11)
+    ax.set_title("Colony growth trajectory: Manual vs CGRAS counts", fontsize=11)
     ax.legend(fontsize=7, ncol=2, loc="upper left")
     fig.autofmt_xdate(rotation=25)
     plt.tight_layout()

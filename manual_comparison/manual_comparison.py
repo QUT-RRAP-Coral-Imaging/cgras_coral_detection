@@ -29,7 +29,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .data_loader import find_matched_pairs, load_matrices
-from .metrics import compute_all_metrics
+from .metrics import compute_all_metrics, time_series_agreement
 from .visualisation import (
     plot_difference_heatmap,
     plot_scatter,
@@ -38,14 +38,22 @@ from .visualisation import (
     plot_combined_histogram,
     plot_combined_histogram_by_species,
     plot_combined_histogram_by_tile,
+    plot_combined_histogram_by_tile_aggregate,
     plot_combined_scatter,
     plot_combined_bland_altman,
     plot_spatial_average_error,
+    plot_spatial_average_error_by_tile,
     plot_time_histories,
     plot_time_history_single,
     plot_growth_trend,
 )
-from .report import build_summary_table, save_summary_table, print_summary_table
+from .report import (
+    build_summary_table,
+    save_summary_table,
+    print_summary_table,
+    build_tile_summary_table,
+    print_tile_summary_table,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +150,7 @@ def _analyse_pair(pair, manual_file: Path, output_dir: Path) -> list[dict]:
 # Aggregate figures
 # ---------------------------------------------------------------------------
 
-def _aggregate_figures(pairs, output_dir: Path) -> None:
+def _aggregate_figures(pairs, output_dir: Path) -> list[dict]:
     agg_dir = output_dir / "aggregate"
 
     for count_type in ("alive", "dead"):
@@ -162,6 +170,10 @@ def _aggregate_figures(pairs, output_dir: Path) -> None:
                 output_path=agg_dir / f"combined_histogram_{count_type}_by_species.png",
             )
             plot_combined_histogram_by_tile(
+                active, count_type=count_type,
+                output_dir=agg_dir,
+            )
+            plot_combined_histogram_by_tile_aggregate(
                 active, count_type=count_type,
                 output_dir=agg_dir,
             )
@@ -187,15 +199,20 @@ def _aggregate_figures(pairs, output_dir: Path) -> None:
             if fig is None:
                 # No pairs for this group; output file not written (expected)
                 pass
+        plot_spatial_average_error_by_tile(
+            active, count_type=count_type,
+            output_dir=agg_dir,
+        )
 
     plot_time_histories(pairs, output_path=agg_dir / "time_histories.png")
 
-    # Per-tile time history: individual PNG + JSON
+    # Per-tile time history: individual PNG + JSON + time-series agreement
     by_tile: dict[str, list] = defaultdict(list)
     for p in pairs:
         if p.manual_alive is not None and p.ai_alive is not None:
             by_tile[p.tile_id].append(p)
 
+    tile_results: list[dict] = []
     for tile_id, tile_pairs in sorted(by_tile.items()):
         tile_pairs = sorted(tile_pairs, key=lambda p: p.date)
         safe_id = tile_id.replace("/", "_").replace(" ", "_")
@@ -208,6 +225,8 @@ def _aggregate_figures(pairs, output_dir: Path) -> None:
         t0 = tile_pairs[0].date
         n_cells = int(tile_pairs[0].manual_alive.size)
         first = tile_pairs[0]
+        man_totals = [float(p.manual_alive.sum()) for p in tile_pairs]
+        ai_totals  = [float(p.ai_alive.sum())     for p in tile_pairs]
         json_data = {
             "tile_id":    tile_id,
             "tile_label": first.ai_file.stem.removesuffix("_data"),
@@ -218,12 +237,12 @@ def _aggregate_figures(pairs, output_dir: Path) -> None:
                 {
                     "date":             p.date.strftime("%Y-%m-%d"),
                     "days_since_first": int((p.date - t0).days),
-                    "manual_total":     float(p.manual_alive.sum()),
-                    "ai_total":         float(p.ai_alive.sum()),
+                    "manual_total":     m,
+                    "ai_total":         a,
                     "manual_err":       float(p.manual_alive.std() * np.sqrt(n_cells)),
                     "ai_err":           float(p.ai_alive.std()     * np.sqrt(n_cells)),
                 }
-                for p in tile_pairs
+                for p, m, a in zip(tile_pairs, man_totals, ai_totals)
             ],
         }
         json_path = agg_dir / f"time_histories_{safe_id}.json"
@@ -232,7 +251,18 @@ def _aggregate_figures(pairs, output_dir: Path) -> None:
             json.dump(json_data, fh, indent=2)
         print(f"  Saved time history: {json_path.name}")
 
+        tile_results.append({
+            "tile_id":    tile_id,
+            "tile_label": first.ai_file.stem.removesuffix("_data"),
+            "species":    first.species,
+            "season":     first.season,
+            "count_type": "alive",
+            **time_series_agreement(man_totals, ai_totals),
+        })
+
     plot_growth_trend(pairs, output_path=agg_dir / "growth_trend.png")
+
+    return tile_results
 
 
 # ---------------------------------------------------------------------------
@@ -276,12 +306,17 @@ def main() -> None:
 
     # ---- Aggregate figures ----
     print("\nGenerating aggregate figures...")
-    _aggregate_figures(pairs, args.output)
+    tile_results = _aggregate_figures(pairs, args.output)
 
     # ---- Summary table ----
     df = build_summary_table(all_results)
     save_summary_table(df, args.output / "summary_table.csv")
     print_summary_table(df)
+
+    # ---- Per-tile time-series agreement summary table ----
+    tile_df = build_tile_summary_table(tile_results)
+    save_summary_table(tile_df, args.output / "tile_summary_table.csv")
+    print_tile_summary_table(tile_df)
 
     if args.show:
         matplotlib.use("TkAgg")
