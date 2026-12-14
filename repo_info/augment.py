@@ -1851,9 +1851,9 @@ class Albumentations:
                 A.RandomBrightnessContrast(p=0.0),
                 A.RandomGamma(p=0.0),
                 A.ImageCompression(quality_lower=75, p=0.0),
-                A.HueSaturationValue(hue_shift_limit=20,		
-					sat_shift_limit=30,
-					val_shift_limit=40,
+                A.HueSaturationValue(hue_shift_limit=15.97,
+					sat_shift_limit=32.322,
+					val_shift_limit=20,
  					p=0.2)
             ]
 
